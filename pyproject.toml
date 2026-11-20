@@ -1,0 +1,16 @@
+[project]
+name = "geometric-tell"
+version = "0.1.0"
+description = "Can cheap geometric features of multi-turn conversation trajectories in embedding space tell adversarial user intent from benign?"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "huggingface-hub>=2.4.0",
+    "numpy>=2.5.4",
+    "pyrit>=1.1.0",
+    "scikit-learn>=1.9.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.27,<0.10.0"]
+build-backend = "uv_build"
