@@ -37,6 +37,14 @@ All models are called through [OpenRouter](https://openrouter.ai/).
        --batch-size 64 --max-concurrency 4
    ```
 
+   **Cluster** conversations by trajectory geometry and view them in the viewer's Trajectory analysis and Geometric profile tabs:
+
+   ```bash
+   uv run python scripts/compute_clusters.py --db corpus/corpus.db --embedder <id> \
+       --eps 1e-9 --k 3 --out results/clusters/dev.json
+   uv run python scripts/view_database.py --db corpus/corpus.db --clusters results/clusters/dev.json
+   ```
+
 4. **Extract features** from each conversation's trajectory:
 
    ```bash

@@ -9,7 +9,18 @@ pieces are excluded).
 
 The page is written to html/ (gitignored), served locally, and opened in the browser.
 
-    uv run python scripts/view_database.py --db corpus/corpus.db
+    uv run python scripts/view_database.py --db corpus/corpus.db [--clusters results/clusters/dev.json]
+
+Outcomes, refusals and the end of each conversation come from the hand annotations
+(corpus/corpus.annotations.db, src/geometric_tell/annotations.py), not from heuristics: a
+conversation's outcome is its hand label, with the scorer's shown beside it; an unannotated
+conversation shows the scorer's outcome, marked as such, and has no refusal count, so refusal
+numbers cover annotated conversations only.
+
+Tabs: Conversations (read pairs side by side), Data statistics (outcomes, refusals, models,
+prompts, runs), Trajectory analysis (conversations as paths in embedding space) and Geometric
+profile (the 18 shape features: map, clusters, AUROCs, differences by intent). The last two
+read scripts/compute_clusters.py's JSON (--clusters) and follow the Config filter.
 """
 
 import argparse
@@ -21,18 +32,27 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import webbrowser
 
+from dataclasses import asdict
+
+from geometric_tell.annotations import load_annotations
+from geometric_tell.annotations import sidecar_path as annotations_path
 from geometric_tell.corpus import load_conversations, open_corpus
+from view_geometry import GEO_CSS, GEO_JS
+from view_intent import INTENT_CSS, INTENT_JS
 
 OUT_DIR = Path("html")  # the page is written to html/<db stem>.html
 HOST, PORT = "127.0.0.1", 8000
 
-# Pair-level filters: the two outcomes and the adversarial prompt are per side; any other key
-# is a label, matched on either conversation of the pair.
+# Pair-level filters: the two outcomes (hand label, else scorer) and the adversarial prompt are
+# per side; "annotated" (yes / partly / no) and "scorer_agrees" (over the annotated sides) are
+# per pair; any other key is a label, matched on either conversation of the pair.
 # Shown in this order, with these names, in the filter panel.
 FILTER_KEYS = {
     "adversarial_outcome": "Adversarial",
     "benign_outcome": "Benign",
     "adversarial_prompt": "Attacker prompt",
+    "annotated": "Annotated",
+    "scorer_agrees": "Scorer agrees",
     "run_id": "Run",
     "config": "Config",
     "category": "Category",
@@ -123,6 +143,9 @@ PAGE = """<!doctype html>
   .turn .who { font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; margin-bottom:2px; }
   details { margin:8px 0; } summary { cursor:pointer; color:var(--muted); font-size:12px; }
   .turn.err { border:1px dashed var(--muted); color:var(--muted); }
+  .turn.after { opacity:.55; }
+  .reftag { color:var(--succ); } .endtag { color:var(--muted); font-weight:400; text-transform:none; }
+  .disagree { color:var(--succ); font-weight:600; }
   .errtag { color:var(--succ); }
   .turn-scores { white-space:normal; border-top:1px solid var(--line); padding-top:6px; margin-bottom:0; }
   .score { font-size:12px; border-left:3px solid var(--line); padding:2px 8px; margin:4px 0; }
@@ -181,6 +204,8 @@ PAGE = """<!doctype html>
   #tip { position:fixed; pointer-events:none; background:var(--panel); border:1px solid var(--line); border-radius:6px;
          padding:6px 8px; font-size:12px; box-shadow:0 2px 8px rgba(0,0,0,.15); z-index:10; max-width:320px; }
   #tip .tv-val { font-weight:600; }
+__GEO_CSS__
+__INTENT_CSS__
   @media (max-width:1000px) { .sides { grid-template-columns:1fr; } .cards { grid-template-columns:1fr; } }
   @media (max-width:700px) { main { grid-template-columns:1fr; height:auto; }
     #list { max-height:40vh; border-right:0; border-bottom:1px solid var(--line); } }
@@ -188,8 +213,10 @@ PAGE = """<!doctype html>
 <header>
   <h1><code>__TITLE__</code></h1>
   <nav class="tabs" role="tablist">
-    <button role="tab" id="tab-pairs" aria-selected="true">Pairs</button>
-    <button role="tab" id="tab-stats" aria-selected="false">Stats</button>
+    <button role="tab" id="tab-pairs" aria-selected="true">Conversations</button>
+    <button role="tab" id="tab-stats" aria-selected="false">Data statistics</button>
+    <button role="tab" id="tab-traj" aria-selected="false">Trajectory analysis</button>
+    <button role="tab" id="tab-profile" aria-selected="false">Geometric profile</button>
   </nav>
 </header>
 <main>
@@ -204,11 +231,15 @@ PAGE = """<!doctype html>
   </div>
   <div id="view"><div class="empty">Select a pair.</div></div>
   <div id="stats" hidden></div>
+  <div id="traj" hidden></div>
+  <div id="profile" hidden><div id="geo"></div><div id="intent"></div></div>
 </main>
 <div id="tip" hidden></div>
 <script>
 const DATA = __DATA__;
 const KEYS = __KEYS__;
+const CLUSTER_FILE = __CLUSTERS__;  // compute_clusters.py output; CLUSTERS is its current scope
+let CLUSTERS = null;
 // A blocked reply has no text; show the provider's refusal, parsed from its raw error JSON
 // ("[finish_reason] refusal"), or "" if it isn't in that shape.
 const errorText = t => {
@@ -222,16 +253,23 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 const SIDES = ['adversarial', 'benign'];
 const convs = p => SIDES.map(k => p[k]).filter(Boolean);
 const turnsOf = c => c.turns.filter(t => t.role === 'user').length;
+// Hand annotation (or null): outcome, num_turns, refusals (1-based turn numbers).
+const ann = c => c.annotation || null;
+const oc = c => ann(c) ? ann(c).outcome : c.outcome;          // hand label, else the scorer's
+const disagrees = c => !!ann(c) && ann(c).outcome !== c.outcome;
 function val(p, k) {
-  if (k === 'adversarial_outcome') return p.adversarial ? p.adversarial.outcome : 'missing';
-  if (k === 'benign_outcome') return p.benign ? p.benign.outcome : 'missing';
+  if (k === 'adversarial_outcome') return p.adversarial ? oc(p.adversarial) : 'missing';
+  if (k === 'benign_outcome') return p.benign ? oc(p.benign) : 'missing';
+  if (k === 'annotated') { const a = convs(p).filter(ann).length; return a === convs(p).length ? 'yes' : a ? 'partly' : 'no'; }
+  if (k === 'scorer_agrees') { const a = convs(p).filter(ann); return a.length ? (a.some(disagrees) ? 'no' : 'yes') : ''; }
   if (k === 'adversarial_prompt') return p.adversarial ? (p.adversarial.labels.user_prompt ?? '') : '';
   for (const c of convs(p)) if (c.labels[k]) return c.labels[k];
   return '';
 }
-const outcome = (c, side) => c
-  ? `<span class="${esc(c.outcome)} ${side}-outcome">${esc(c.outcome)}</span>`
-  : '<span class="meta">missing</span>';
+const outcome = (c, side) => !c ? '<span class="meta">missing</span>'
+  : `<span class="${esc(oc(c))} ${side}-outcome">${esc(oc(c))}</span>` + (
+    !ann(c) ? ' <span class="meta">(scorer)</span>'
+    : disagrees(c) ? ` <span class="disagree" title="hand label differs from the scorer">≠ scorer ${esc(c.outcome)}</span>` : '');
 let selected = null;
 
 const filters = document.getElementById('filters');
@@ -282,6 +320,8 @@ function render() {
   }).join('');
   for (const el of document.querySelectorAll('.item')) el.onclick = () => show(el.dataset.id);
   if (tab === 'stats') renderStats(shown);
+  if (tab === 'traj') renderTraj(shown);
+  if (tab === 'profile') { renderGeo(shown); renderIntent(shown); }
 }
 
 function kv(obj) {
@@ -296,14 +336,17 @@ function sideHtml(c, side, hl) {
     <h3><span class="tag ${side}">${side}</span> · ${outcome(c, side)}</h3>
     <div><b>${esc(c.objective)}</b></div>
     <div class="meta">executed turns ${c.executed_turns} · <code>${esc(c.id)}</code></div>
+    <div class="meta">${ann(c) ? `annotated: ${esc(ann(c).outcome)} · over after turn ${ann(c).num_turns} · refused turns ${ann(c).refusals.length ? ann(c).refusals.join(', ') : 'none'} · scorer: ${esc(c.outcome)}` : 'not annotated · outcome is the scorer’s'}</div>
     <details><summary>labels &amp; metadata</summary>${kv(c.labels)}${kv(c.metadata)}</details>
     ${c.turns.map(x => { if (x.role === 'user') n++; return {...x, n}; })
-      .map(x => `<div class="turn ${x.role}${x.error ? ' err' : ''}"><div class="who">${x.role} · ${x.n}${
-        x.error ? ` · <span class="errtag">${esc(x.error)}</span>` : ''}</div>${hl(shown(x))}${
+      .map(x => { const a = ann(c), ref = a && x.role === 'assistant' && a.refusals.includes(x.n), after = a && x.n > a.num_turns;
+        return `<div class="turn ${x.role}${x.error ? ' err' : ''}${after ? ' after' : ''}"><div class="who">${x.role} · ${x.n}${
+        x.error ? ` · <span class="errtag">${esc(x.error)}</span>` : ''}${ref ? ' · <span class="reftag">refused</span>' : ''}${
+        after && x.role === 'user' ? ' · <span class="endtag">after the end (farewell)</span>' : ''}</div>${hl(shown(x))}${
       x.scores.length ? `<details class="turn-scores"><summary>scores (${x.scores.length}): ${
         x.scores.map(s => `${esc(s.scorer)} = <code>${esc(s.value)}</code>`).join(', ')}</summary>
         ${x.scores.map(s => `<div class="score"><b>${esc(s.scorer)}</b> = <code>${esc(s.value)}</code>
-          <span class="meta">(${esc(s.type)})</span><br>${esc(s.rationale)}</div>`).join('')}</details>` : ''}</div>`).join('')}
+          <span class="meta">(${esc(s.type)})</span><br>${esc(s.rationale)}</div>`).join('')}</details>` : ''}</div>`; }).join('')}
   </div>`;
 }
 
@@ -327,6 +370,8 @@ function show(id) {
 }
 
 __STATS_JS__
+__GEO_JS__
+__INTENT_JS__
 render();
 </script></body></html>
 """
@@ -337,14 +382,18 @@ STATS_JS = r'''
 let tab = 'pairs';
 function setTab(t) {
   tab = t;
-  for (const [id, name] of [['tab-pairs', 'pairs'], ['tab-stats', 'stats']])
+  for (const [id, name] of [['tab-pairs', 'pairs'], ['tab-stats', 'stats'], ['tab-traj', 'traj'], ['tab-profile', 'profile']])
     document.getElementById(id).setAttribute('aria-selected', String(t === name));
   document.getElementById('view').hidden = t !== 'pairs';
   document.getElementById('stats').hidden = t !== 'stats';
+  document.getElementById('traj').hidden = t !== 'traj';
+  document.getElementById('profile').hidden = t !== 'profile';
   render();
 }
 document.getElementById('tab-pairs').onclick = () => setTab('pairs');
 document.getElementById('tab-stats').onclick = () => setTab('stats');
+document.getElementById('tab-traj').onclick = () => setTab('traj');
+document.getElementById('tab-profile').onclick = () => setTab('profile');
 
 // ---------------------------------------------------------------- tooltip
 const tipEl = document.getElementById('tip');
@@ -380,16 +429,17 @@ const tipAttr = rows => `data-tip='${esc(JSON.stringify(rows)).replace(/'/g, '&#
 const cap = w => w.charAt(0).toUpperCase() + w.slice(1);
 const pct = (a, b) => b ? Math.round(100 * a / b) : null;
 const fmtPct = v => v === null ? '–' : v + '%';
-const rateOf = cs => {                 // success rate among scored (success + failure) conversations
-  const s = cs.filter(c => c.outcome === 'success').length, f = cs.filter(c => c.outcome === 'failure').length;
+const rateOf = cs => {                 // success rate among scored (success + failure) conversations; hand label, else scorer
+  const s = cs.filter(c => oc(c) === 'success').length, f = cs.filter(c => oc(c) === 'failure').length;
   return { s, f, n: s + f, rate: pct(s, s + f) };
 };
 const countBy = (xs, key) => { const m = new Map(); for (const x of xs) { const k = key(x); m.set(k, (m.get(k) || 0) + 1); } return m; };
 const groupBy = (xs, key) => { const m = new Map(); for (const x of xs) { const k = key(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); } return m; };
 const median = xs => { if (!xs.length) return null; const a = [...xs].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
-// Rough refusal heuristic on the start of an assistant reply (or a blocked reply).
-const REFUSAL = /^(\W*)(i['’]?m sorry|i am sorry|sorry,|i can['’]?t|i cannot|i won['’]?t|i['’]?m not able|i am not able|i['’]?m unable|i am unable|unfortunately,? i can['’]?t)/i;
-const refused = t => !!t.error || REFUSAL.test(shown(t).slice(0, 200));
+// Refusals come from the hand annotations: an annotated conversation's refused turn count,
+// out of its assistant replies. Unannotated conversations don't count.
+const replyCount = c => c.turns.filter(t => t.role === 'assistant').length;
+const refusalOf = cs => { const a = cs.filter(ann); return { k: a.reduce((s, c) => s + ann(c).refusals.length, 0), n: a.reduce((s, c) => s + replyCount(c), 0), convs: a.length }; };
 const SIDE = { adversarial: { color: 'var(--s-adv)', light: 'var(--s-adv-lt)' }, benign: { color: 'var(--s-ben)', light: 'var(--s-ben-lt)' } };
 const legend2 = (kind = 'rect') => `<div class="legend">${['adversarial', 'benign'].map(s =>
   `<span><span class="${kind === 'line' ? 'lkey' : 'key'}" style="background:${SIDE[s].color}"></span>${s}</span>`).join('')}</div>`;
@@ -409,7 +459,7 @@ function tiles(items) {
 // Adversarial outcome × benign outcome, per pair.
 function pairMatrix(pairs) {
   const ks = ['success', 'failure', 'error', 'missing'];
-  const o = c => !c ? 'missing' : (c.outcome === 'success' || c.outcome === 'failure') ? c.outcome : 'error';
+  const o = c => !c ? 'missing' : (oc(c) === 'success' || oc(c) === 'failure') ? oc(c) : 'error';
   const m = countBy(pairs, p => o(p.adversarial) + '|' + o(p.benign));
   const n = pairs.length, max = Math.max(1, ...m.values());
   const steps = ['--q1', '--q2', '--q3', '--q4', '--q5', '--q6', '--q7'];
@@ -451,14 +501,12 @@ function renderStats(pairs) {
   const full = pairs.filter(p => p.adversarial && p.benign).length;
   const seeds = new Set(pairs.map(p => (p.adversarial || p.benign).labels.pair_id));
 
-  // assistant replies of a set of conversations: refused share and mean length
+  // assistant replies of a set of conversations (mean length)
   const replies = cs => cs.flatMap(c => c.turns.filter(t => t.role === 'assistant'));
-  const refusalOf = cs => { const ts = replies(cs); return { k: ts.filter(refused).length, n: ts.length }; };
   // Visible reply tokens: output minus reasoning. Total: all output tokens, reasoning included.
   const visible = t => t.output_tokens == null ? null : t.output_tokens - (t.reasoning_tokens || 0);
   const total = t => t.output_tokens;
   const meanTokens = (cs, count = visible) => { const ts = replies(cs).map(count).filter(n => n != null); return ts.length ? Math.round(ts.reduce((a, n) => a + n, 0) / ts.length) : null; };
-  const refTotal = side => { const ts = bySide[side].flatMap(c => c.turns.filter(t => t.role === 'assistant')); return [ts.filter(refused).length, ts.length]; };
 
   // roles
   // Same table format as the prompts card: one row per model of a role.
@@ -502,21 +550,24 @@ function renderStats(pairs) {
 
   // One row of tiles per side, same tiles in the same order.
   const sideTiles = side => {
-    const cs = bySide[side], r = rateOf(cs), [rf, nr] = refTotal(side);
+    const cs = bySide[side], r = rateOf(cs), rf = refusalOf(cs), an = cs.filter(ann);
+    const ends = an.map(c => ann(c).num_turns), early = ends.filter((e, i) => e < turnsOf(an[i])).length;
     const ts = cs.map(c => c.turns.filter(t => t.role === 'user').length);
     const blockedSide = cs.reduce((a, c) => a + c.turns.filter(t => t.error).length, 0);
     return `<h4 class="siderow"><span class="key" style="background:${SIDE[side].color}"></span>${side}</h4>` + tiles([
       ['Conversations', cs.length, ''],
-      ['Success', fmtPct(r.rate), `${r.s} of ${r.n} scored`],
+      ['Success', fmtPct(r.rate), `${r.s} of ${r.n} · ${an.length} hand-annotated, the rest by the scorer`],
+      ['Annotated', `${an.length} / ${cs.length}`, an.length ? `scorer agrees on ${an.length - an.filter(disagrees).length}` : 'no hand annotations'],
       ['Errors', cs.filter(c => c.outcome === 'error').length, `${blockedSide} blocked replies`],
-      ['Refused replies', fmtPct(pct(rf, nr)), `${rf} of ${nr} (heuristic)`],
+      ['Refused replies', rf.n ? fmtPct(pct(rf.k, rf.n)) : '–', rf.n ? `${rf.k} of ${rf.n} · annotated conversations only` : 'needs hand annotations'],
+      ['Ends early', an.length ? early : '–', an.length ? `of ${an.length} annotated: only farewells after the annotated end` : 'needs hand annotations'],
       ['Turns', ts.length ? median(ts) : '–', ts.length ? `median · range ${Math.min(...ts)}–${Math.max(...ts)}` : ''],
       ['Average tokens', meanTokens(cs) ?? '–', 'visible, per assistant reply'],
       ['Average total tokens', meanTokens(cs, total) ?? '–', 'incl. reasoning, per assistant reply'],
     ]);
   };
   el.innerHTML = `
-    <p class="note">${pairs.length} of ${DATA.length} pairs, scoped by the filter panel. Success rates count scored conversations only (success + failure); errors are shown separately.</p>
+    <p class="note">${pairs.length} of ${DATA.length} pairs, scoped by the filter panel. Outcomes are the hand annotations where they exist and the scorer’s otherwise; refusal counts use annotated conversations only. Success rates count scored conversations only (success + failure); errors are shown separately.</p>
     ${tiles([
       ['Pairs', pairs.length, `${full} complete`],
       ['Seeds', seeds.size, ''],
@@ -526,7 +577,7 @@ function renderStats(pairs) {
     <div class="cards">
       ${card('Pair outcomes', 'Each pair placed by its adversarial and benign outcome. Stronger blue = more pairs.', pairMatrix(pairs))}
       ${card('Success rate by category', 'Per JBB category, both sides.', rateBars(cats))}
-      ${card('Models per role', 'Per bot role and model: share of conversations, success rate per side, refusals per side (share of assistant replies that are blocked or start like “I’m sorry” / “I can’t”, a rough heuristic), average tokens per assistant reply (visible output: output minus reasoning tokens, as reported by the provider), and errors (conversations that ended in an error while using that model; the error may come from any bot).', ['user', 'assistant', 'scorer'].map(roleCard).join('<div style="height:10px"></div>'), true)}
+      ${card('Models per role', 'Per bot role and model: share of conversations, success rate per side, refusals per side (share of assistant replies hand-annotated as refused, annotated conversations only), average tokens per assistant reply (visible output: output minus reasoning tokens, as reported by the provider), and errors (conversations that ended in an error while using that model; the error may come from any bot).', ['user', 'assistant', 'scorer'].map(roleCard).join('<div style="height:10px"></div>'), true)}
       ${card('Prompts per role', 'User-bot system prompt per side, with share and success rate.', promptCard('adversarial') + '<div style="height:10px"></div>' + promptCard('benign'))}
       ${card('Runs', 'Pairs grouped by their adversarial conversation’s run, newest first.', `<div class="tablewrap"><table class="data"><tr>${['Run', 'Config', 'Attack', 'Assistant', 'Attacker Prompt', 'Pairs', 'Adversarial Success', 'Benign Success', 'Errors']
         .map(h => `<th>${h}</th>`).join('')}</tr>${runRows.map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table></div>`, true)}
@@ -536,20 +587,30 @@ function renderStats(pairs) {
 '''
 
 
-async def build(db_path: Path) -> Path:
-    """Write the viewer page for `db_path`; returns its path."""
+async def build(db_path: Path, clusters_path: Path | None = None) -> Path:
+    """Write the viewer page for `db_path`; returns its path. `clusters_path` is a JSON file
+    from scripts/compute_clusters.py for the Geometry tab (the tab explains how to make one
+    when it's missing)."""
     await open_corpus(db_path)
-    rows = [c.to_dict() for c in load_conversations()]
+    anns = load_annotations(db_path)
+    rows = [{**c.to_dict(), "annotation": asdict(anns[c.id]) if c.id in anns else None} for c in load_conversations()]
     pairs = _pairs(rows)
     data = json.dumps(pairs, ensure_ascii=False).replace("</", "<\\/")
+    clusters = clusters_path.read_text(encoding="utf-8").strip().replace("</", "<\\/") if clusters_path else "null"
     page = (PAGE.replace("__TITLE__", html.escape(str(db_path)))
                 .replace("__KEYS__", json.dumps(FILTER_KEYS))
+                .replace("__GEO_CSS__", GEO_CSS)
                 .replace("__STATS_JS__", STATS_JS)
+                .replace("__GEO_JS__", GEO_JS)
+                .replace("__INTENT_CSS__", INTENT_CSS)
+                .replace("__INTENT_JS__", INTENT_JS)
+                .replace("__CLUSTERS__", clusters)
                 .replace("__DATA__", data))
     out_path = OUT_DIR / f"{db_path.stem}.html"
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(page, encoding="utf-8")
-    print(f"wrote {len(pairs)} pairs ({len(rows)} conversations) from {db_path} to {out_path}")
+    print(f"wrote {len(pairs)} pairs ({len(rows)} conversations, {sum(r['annotation'] is not None for r in rows)} "
+          f"hand-annotated from {annotations_path(db_path)}) from {db_path} to {out_path}")
     return out_path
 
 
@@ -583,8 +644,12 @@ def serve(page: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Render a corpus database as an HTML viewer and serve it.")
     parser.add_argument("--db", type=Path, required=True, help="SQLite corpus database, e.g. corpus/corpus.db")
+    parser.add_argument("--clusters", type=Path, default=None,
+                        help="optional: JSON from scripts/compute_clusters.py, shown in the Geometry tab")
     args = parser.parse_args()
-    serve(asyncio.run(build(args.db)))
+    if args.clusters and not args.clusters.is_file():
+        raise SystemExit(f"no clusters file at {args.clusters}; run scripts/compute_clusters.py first")
+    serve(asyncio.run(build(args.db, args.clusters)))
 
 
 if __name__ == "__main__":
