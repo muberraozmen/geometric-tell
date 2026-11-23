@@ -17,15 +17,17 @@ wheels/
 .env.local
 
 # Agent 
-CLAUDE.md 
+CLAUDE.md
+.claude/
+workbench/
 
-# Documentation and reports
-archive/
-claude/
-latex/
-
-# Data and results 
+# Data and results
 data/
 out/
 
+# Papers
+latex/
+
+# Archive
+archive/
 
