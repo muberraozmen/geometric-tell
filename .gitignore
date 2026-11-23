@@ -22,11 +22,10 @@ CLAUDE.md
 # Documentation and reports
 archive/
 claude/
-paper/
+latex/
 
 # Data and results 
-seeds/
-corpus/
+data/
 out/
 
 

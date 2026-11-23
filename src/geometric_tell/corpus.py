@@ -1,6 +1,6 @@
 """The corpus as data: opening a corpus database and reading its conversations back.
 
-A corpus is PyRIT's SQLite memory, one file per corpus (e.g. corpus/corpus.db); generation.py
+A corpus is PyRIT's SQLite memory, one file per corpus (e.g. data/corpus.db); generation.py
 writes it.
 
 open_corpus: the one way every script opens a database. It loads .env (the OpenRouter key)

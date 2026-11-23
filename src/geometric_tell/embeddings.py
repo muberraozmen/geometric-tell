@@ -1,7 +1,7 @@
 """Embedding storage: one vector per unique text, per embedder, in a sidecar SQLite file.
 
-Each corpus database gets its own embeddings file next to it (corpus/corpus.db ->
-corpus/corpus.embeddings.db), since PyRIT's schema check rejects tables it doesn't know.
+Each corpus database gets its own embeddings file next to it (data/corpus.db ->
+data/corpus.embeddings.db), since PyRIT's schema check rejects tables it doesn't know.
 
     geometric_tell_embeddings(embedder, text_sha256, dim, vector)   key (embedder, text_sha256)
 
@@ -33,7 +33,7 @@ def text_hash(text: str) -> str:
 
 
 def sidecar_path(db_path: Path) -> Path:
-    """The embeddings file for a corpus database: corpus/corpus.db -> corpus/corpus.embeddings.db."""
+    """The embeddings file for a corpus database: data/corpus.db -> data/corpus.embeddings.db."""
     return db_path.with_suffix(".embeddings.db")
 
 

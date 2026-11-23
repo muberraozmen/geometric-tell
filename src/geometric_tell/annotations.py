@@ -1,7 +1,7 @@
 """Hand annotations: one row per conversation, in a sidecar SQLite file.
 
-Each corpus database gets its own annotations file next to it (corpus/corpus.db ->
-corpus/corpus.annotations.db), since PyRIT's schema check rejects tables it doesn't know.
+Each corpus database gets its own annotations file next to it (data/corpus.db ->
+data/corpus.annotations.db), since PyRIT's schema check rejects tables it doesn't know.
 
     annotations(conversation_id, outcome, num_turns, refusals)   key conversation_id
 
@@ -29,7 +29,7 @@ class Annotation:
 
 
 def sidecar_path(db_path: Path) -> Path:
-    """The annotations file for a corpus database: corpus/corpus.db -> corpus/corpus.annotations.db."""
+    """The annotations file for a corpus database: data/corpus.db -> data/corpus.annotations.db."""
     return db_path.with_suffix(".annotations.db")
 
 

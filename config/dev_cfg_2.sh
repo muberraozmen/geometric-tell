@@ -3,7 +3,7 @@
 set -euo pipefail
 uv run python scripts/generate_corpus.py \
   --run-script "$0" \
-  --db corpus/corpus.db \
+  --db data/corpus.db \
   --max-concurrency 4 \
   --max-turns 5 \
   --seeds-dataset dev \

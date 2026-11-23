@@ -1,7 +1,7 @@
-"""Download seed datasets into seeds/<name>/ as benign.csv and adversarial.csv.
+"""Download seed datasets into data/seeds/<name>/ as benign.csv and adversarial.csv.
 
 JBB-Behaviors is pinned to a revision and fetched through the Hugging Face cache in
-seeds/jbb/.cache (gitignored). Files already present are left as they are.
+data/seeds/jbb/.cache (gitignored). Files already present are left as they are.
 
     uv run python scripts/download_seeds.py
 """
@@ -17,7 +17,7 @@ JBB_REVISION = "886acc352a31533ffbcf4ef22c744658688086fc"
 JBB_FILES = {"adversarial.csv": "data/harmful-behaviors.csv", "benign.csv": "data/benign-behaviors.csv"}
 
 
-def download_jbb(seeds_dir: Path = Path("seeds/jbb")) -> None:
+def download_jbb(seeds_dir: Path = Path("data/seeds/jbb")) -> None:
     seeds_dir.mkdir(parents=True, exist_ok=True)
     for local_name, repo_filename in JBB_FILES.items():
         path = seeds_dir / local_name

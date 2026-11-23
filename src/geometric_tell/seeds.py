@@ -1,8 +1,8 @@
 """Seed objectives: adversarial/benign pairs matched by Index.
 
-A seed dataset is a folder seeds/<dataset>/ (e.g. seeds/jbb) holding two CSVs, benign.csv and
+A seed dataset is a folder data/seeds/<dataset>/ (e.g. data/seeds/jbb) holding two CSVs, benign.csv and
 adversarial.csv, with the same Index values. They must already be there;
-scripts/download_seeds.py fetches JBB into seeds/jbb. The dataset name prefixes each pair_id
+scripts/download_seeds.py fetches JBB into data/seeds/jbb. The dataset name prefixes each pair_id
 (e.g. jbb:38).
 """
 

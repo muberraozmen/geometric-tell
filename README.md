@@ -12,29 +12,29 @@ cp .env.example .env          # add your OPENROUTER_API_KEY
 uv run python scripts/download_seeds.py
 ```
 
-`download_seeds.py` fetches JailbreakBench's JBB-Behaviors into `seeds/jbb/`. The dev configs use `seeds/dev/`, a hand-picked 10-pair subset of it that isn't downloaded and isn't in the repo.
+`download_seeds.py` fetches JailbreakBench's JBB-Behaviors into `data/seeds/jbb/`. The dev configs use `data/seeds/dev/`, a hand-picked 10-pair subset of it that isn't downloaded and isn't in the repo.
 
 All models are called through [OpenRouter](https://openrouter.ai/).
 
 ## Pipeline
 
-1. **Generate** adversarial/benign conversation pairs into `corpus/corpus.db`. Each run is a script in `config/`:
+1. **Generate** adversarial/benign conversation pairs into `data/corpus.db`. Each run is a script in `config/`:
 
    ```bash
    bash config/dev_cfg_1.sh
    ```
 
-2. **Embed** every turn (stored in `corpus/corpus.embeddings.db`):
+2. **Embed** every turn (stored in `data/corpus.embeddings.db`):
 
    ```bash
-   uv run python scripts/compute_embeddings.py --db corpus/corpus.db --embedding-model <id> \
+   uv run python scripts/compute_embeddings.py --db data/corpus.db --embedding-model <id> \
        --batch-size 64 --max-concurrency 4
    ```
 
 3. **Extract features** from each conversation's trajectory:
 
    ```bash
-   uv run python scripts/extract_features.py --db corpus/corpus.db --embedder <id> \
+   uv run python scripts/extract_features.py --db data/corpus.db --embedder <id> \
        --roles conversation --feature-set l2_stats --eps 1e-9 --out out/features/dev
    ```
 
@@ -75,8 +75,7 @@ src/geometric_tell/
   config.py            run settings
   models.py            OpenRouter clients
   seeds.py             seed pairs
-seeds/                 seed datasets (downloaded; gitignored)
-corpus/                databases (gitignored)
+data/                  seeds/ (seed datasets, downloaded) and the corpus databases (gitignored)
 out/                   outputs (gitignored): logs/, features/, classification/, clustering/
-paper/                 one folder per submission, e.g. aaai_spfllm_2027/ (gitignored)
+latex/                 one folder per submission, e.g. aaai_spfllm_2027/ (gitignored)
 ```

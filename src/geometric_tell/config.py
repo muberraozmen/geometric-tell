@@ -33,15 +33,15 @@ class BotsConfig(BaseModel):
     scorer: BotConfig
 
 
-SEEDS_ROOT = Path("seeds")
+SEEDS_ROOT = Path("data/seeds")
 
 
 class SeedsConfig(BaseModel):
-    dataset: str  # seed folder name under seeds/; prefixes pair_id and is stored as seed_dataset
+    dataset: str  # seed folder name under data/seeds/; prefixes pair_id and is stored as seed_dataset
 
     @property
     def dir(self) -> Path:
-        """seeds/<dataset>, which must contain benign.csv and adversarial.csv."""
+        """data/seeds/<dataset>, which must contain benign.csv and adversarial.csv."""
         return SEEDS_ROOT / self.dataset
 
 

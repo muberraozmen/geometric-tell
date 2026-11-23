@@ -5,7 +5,7 @@ then the features (prefixed feat_). The JSON records how it was made: the databa
 FeaturesConfig, row count, time and code version. Vectors must already be stored by
 scripts/compute_embeddings.py. Every flag is required.
 
-    uv run python scripts/extract_features.py --db corpus/corpus.db --embedder <model id> \
+    uv run python scripts/extract_features.py --db data/corpus.db --embedder <model id> \
         --roles conversation --feature-set l2_stats --eps 1e-9 --out out/features/dev
 """
 
@@ -49,7 +49,7 @@ async def _main(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Write a feature table from a corpus's stored embeddings.")
-    parser.add_argument("--db", type=Path, required=True, help="SQLite corpus database, e.g. corpus/corpus.db")
+    parser.add_argument("--db", type=Path, required=True, help="SQLite corpus database, e.g. data/corpus.db")
     parser.add_argument("--embedder", required=True, help="embedding model ID the vectors were stored under")
     parser.add_argument("--roles", choices=sorted(ROLES), required=True, help="which turns form the trajectory")
     parser.add_argument("--feature-set", choices=sorted(FEATURE_SETS), required=True)

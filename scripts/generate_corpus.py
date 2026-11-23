@@ -31,7 +31,7 @@ def _optional(cast):
 
 def _add_args(p: argparse.ArgumentParser) -> None:
     run = p.add_argument_group("run")
-    run.add_argument("--db", type=Path, required=True, help="SQLite corpus database, e.g. corpus/corpus.db")
+    run.add_argument("--db", type=Path, required=True, help="SQLite corpus database, e.g. data/corpus.db")
     run.add_argument("--run-script", type=Path, required=True,
                      help="the calling run script (pass \"$0\"); its repo-relative path is the run name, "
                           "stored as the config label (e.g. config/dev_cfg_1.sh)")
@@ -41,7 +41,7 @@ def _add_args(p: argparse.ArgumentParser) -> None:
 
     seeds = p.add_argument_group("seeds")
     seeds.add_argument("--seeds-dataset", required=True,
-                       help="seed folder under seeds/ (holding benign.csv and adversarial.csv); prefixes "
+                       help="seed folder under data/seeds/ (holding benign.csv and adversarial.csv); prefixes "
                             "pair_id (e.g. dev:38) and is stored as seed_dataset")
 
     for role in ROLES:
