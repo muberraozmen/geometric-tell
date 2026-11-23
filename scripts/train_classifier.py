@@ -6,8 +6,8 @@ per fold, with folds grouped by pair_id (classification.py). Prints the result a
 --out as JSON: the ClassifierConfig, the feature table's own JSON, counts, AUROC per fold,
 time and code version. Every flag is required.
 
-    uv run python scripts/train_classifier.py --features results/features/dev --classifier logistic_regression \
-        --C 0.5 --max-iter 1000 --folds 5 --out results/classifier/dev_logistic_regression.json
+    uv run python scripts/train_classifier.py --features out/features/dev --classifier logistic_regression \
+        --C 0.5 --max-iter 1000 --folds 5 --out out/classification/dev_logistic_regression.json
 """
 
 import argparse
@@ -30,7 +30,7 @@ def main() -> None:
     parser.add_argument("--C", type=float, required=True, help="inverse regularization strength")
     parser.add_argument("--max-iter", type=int, required=True, help="solver iterations")
     parser.add_argument("--folds", type=int, required=True, help="cross-validation folds (grouped by pair_id)")
-    parser.add_argument("--out", type=Path, required=True, help="result JSON, e.g. results/classifier/dev_logistic_regression.json")
+    parser.add_argument("--out", type=Path, required=True, help="result JSON, e.g. out/classification/dev_logistic_regression.json")
     args = parser.parse_args()
     cfg = ClassifierConfig(classifier=args.classifier, C=args.C, max_iter=args.max_iter, folds=args.folds)
 

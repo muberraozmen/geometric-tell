@@ -3,7 +3,7 @@
 get_trajectory: placeholder. One point per turn, in conversation order, from the stored embedding
 of the turn's text (embeddings.py). Turns can be restricted to one role (ROLES). Turns with no
 stored vector (empty texts, e.g. blocked replies, aren't embedded) are skipped. Open
-(phase1.md §6): how blocked replies should appear; their raw error is on Turn.error_value.
+(Phase 1 Summary Report, open questions): how blocked replies should appear; their raw error is on Turn.error_value.
 
 FEATURE_SETS: placeholder. Maps a name to a function (trajectory, FeaturesConfig) ->
 {feature: value}; a new set is one function plus one entry.

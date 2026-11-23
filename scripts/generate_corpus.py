@@ -3,7 +3,7 @@
 Every setting of a run is a required flag; there are no defaults. Flags for optional bot
 settings (temperature, token cap, reasoning effort) take `none` for unset (not sent:
 provider default, or no cap). Run scripts live in config/ (jbb_cfg_* for the corpus,
-dev_cfg_* for tests). Browse the result with scripts/view_database.py.
+dev_cfg_* for tests).
 
     bash config/dev_cfg_1.sh   (each script passes --run-script "$0"; the run name is its path, e.g. config/dev_cfg_1.sh)
 """

@@ -6,7 +6,7 @@ FeaturesConfig, row count, time and code version. Vectors must already be stored
 scripts/compute_embeddings.py. Every flag is required.
 
     uv run python scripts/extract_features.py --db corpus/corpus.db --embedder <model id> \
-        --roles conversation --feature-set l2_stats --eps 1e-9 --out results/features/dev
+        --roles conversation --feature-set l2_stats --eps 1e-9 --out out/features/dev
 """
 
 import argparse
@@ -55,7 +55,7 @@ def main() -> None:
     parser.add_argument("--feature-set", choices=sorted(FEATURE_SETS), required=True)
     parser.add_argument("--eps", type=float, required=True, help="added to denominators, e.g. 1e-9")
     parser.add_argument("--out", type=Path, required=True,
-                        help="output path without extension, e.g. results/features/dev (writes .csv and .json)")
+                        help="output path without extension, e.g. out/features/dev (writes .csv and .json)")
     asyncio.run(_main(parser.parse_args()))
 
 

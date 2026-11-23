@@ -21,14 +21,12 @@ CLAUDE.md
 
 # Documentation and reports
 archive/
-documents/
+claude/
 paper/
-html/
-notebooks/
 
 # Data and results 
 seeds/
 corpus/
-results/
+out/
 
 
